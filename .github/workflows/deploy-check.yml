@@ -1,0 +1,42 @@
+name: Deployment Check
+
+# Runs after every push to main and every 6 hours.
+# It checks that the live backend on Railway answers, and records how long it took.
+
+on:
+  push:
+    branches: ["main"]
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+env:
+  API_URL: https://train-management-api-production.up.railway.app
+
+jobs:
+  live-check:
+    name: Check the deployed API
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for Railway to finish deploying
+        if: github.event_name == 'push'
+        run: sleep 180
+
+      - name: Health check and response time (10 requests)
+        run: |
+          echo "## Live deployment check" >> $GITHUB_STEP_SUMMARY
+          echo "| Request | Status | Time (ms) |" >> $GITHUB_STEP_SUMMARY
+          echo "|---|---|---|" >> $GITHUB_STEP_SUMMARY
+          fails=0
+          for i in $(seq 1 10); do
+            out=$(curl -s -o /dev/null -w "%{http_code} %{time_total}" --max-time 10 "$API_URL/health" || echo "000 10")
+            code=${out% *}; secs=${out#* }
+            ms=$(awk "BEGIN {printf \"%d\", $secs*1000}")
+            echo "| $i | $code | $ms |" >> $GITHUB_STEP_SUMMARY
+            echo "request $i: status $code, $ms ms"
+            if [ "$code" != "200" ]; then fails=$((fails+1)); fi
+            sleep 2
+          done
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Failed requests: $fails of 10" >> $GITHUB_STEP_SUMMARY
+          if [ "$fails" -gt 0 ]; then exit 1; fi

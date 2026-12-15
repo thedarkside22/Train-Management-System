@@ -24,3 +24,8 @@ SE1-Project/.vite/
 .DS_Store
 .idea/
 .vscode/
+
+# Test reports made by CI
+backend/test-report.xml
+backend/test-output.txt
+backend/backups/
