@@ -2,7 +2,7 @@
 
 create_backup()        saves a snapshot of the SQLite database and keeps the 7 newest.
 latest_backup()        returns the newest snapshot, or None.
-activate_db_failover() tries the main database 3 times (waiting 1s, 2s, 4s).
+activate_db_failover() tries the main database 3 times (waiting 1s, then 2s).
                        If it is still down, it opens the newest snapshot in
                        read-only mode so users can still view their bookings.
 """
@@ -69,7 +69,7 @@ def activate_db_failover(
     """
     primary = create_engine(primary_url, pool_pre_ping=True)
 
-    # Step 1: retry the primary with exponential back-off (1s, 2s, 4s ...)
+    # Step 1: retry the primary with exponential back-off (1s, then 2s)
     for attempt in range(1, max_retries + 1):
         if _is_alive(primary):
             logger.info("Primary DB reachable (attempt %d).", attempt)
