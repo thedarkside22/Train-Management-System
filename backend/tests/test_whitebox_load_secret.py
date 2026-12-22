@@ -72,7 +72,6 @@ def test_default_database_url_is_sqlite(clean_env, tmp_path):
     assert len(load_secret(ENV, tmp_path / "key")) >= MIN_SECRET_LENGTH
 
 
-@pytest.mark.xfail(strict=True, reason="DEFECT D1: a key file's content is not length-checked")
 def test_d1_empty_key_file_must_be_rejected(clean_env, tmp_path):
     key_file = tmp_path / "key"
     key_file.write_text("")

@@ -30,7 +30,13 @@ def load_secret(env_var: str, local_file: Path) -> str:
         )
 
     if local_file.exists():
-        return local_file.read_text().strip()
+        secret = local_file.read_text().strip()
+        if len(secret) < MIN_SECRET_LENGTH:
+            raise ValueError(
+                f"{local_file} holds a key shorter than {MIN_SECRET_LENGTH} characters. "
+                "Delete the file to have a new key generated."
+            )
+        return secret
 
     secret = secrets.token_urlsafe(48)
     local_file.write_text(secret)
