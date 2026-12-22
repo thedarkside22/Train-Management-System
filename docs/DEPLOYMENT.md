@@ -170,11 +170,34 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ## 6. Bootstrap an admin user
 
+Public registration (`/api/auth/register`) always creates a **staff** account.
+Admins are created from the server, with the same `DATABASE_URL` and keys as the
+app (on Railway: `railway run python create_admin.py ...` or the service shell):
+
 ```bash
-curl -s -X POST http://127.0.0.1:8000/api/auth/register \
-  -H 'Content-Type: application/json' \
-  -d '{"username":"root","email":"root@trains.example.com","password":"ChangeMe1","full_name":"Root","role":"admin"}'
+cd backend
+python create_admin.py --username root --email root@trains.example.com --full-name "Root"
+python create_admin.py --username sara --promote   # make an existing user an admin
+python create_admin.py --list                      # review who is an admin
 ```
+
+The password is asked for at the prompt (or read from `ADMIN_PASSWORD`).
+
+Accounts that registered themselves as admin before this fix keep that role.
+Review them with `--list` and demote any that should not be admins:
+
+```sql
+UPDATE users SET role = 'STAFF' WHERE username = '<name>';
+```
+
+### Database upgrades
+
+`schema_migration.py` runs on every startup and upgrades an older database in
+place: it adds the `COMPLETED` reservation status and replaces the
+`unique_passenger_schedule` constraint with the `uq_active_booking` partial
+index. It is safe to run repeatedly. Take a database backup before the first
+deploy that includes it. Once bookings have been marked `COMPLETED`, do not roll
+back to a version from before this change: the old code cannot read that status.
 
 ## 7. Backups (Sprint 3 stretch / US-018)
 

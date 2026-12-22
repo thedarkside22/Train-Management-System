@@ -6,7 +6,9 @@ This manual walks both **staff** and **administrators** through everyday tasks.
 
 1. Open the app at <http://localhost:5173>.
 2. Sign in with the username + password your administrator created. Self-registration
-   is also available at `/register` (defaults to the *staff* role).
+   is also available at `/register` and always creates a *staff* account; admin
+   accounts are created by the system administrator.
+   After 5 wrong passwords the account is locked for 15 minutes.
 3. After login the app routes you to the Dashboard. Admins see an extra
    `Admin Dashboard` link in the navbar.
 

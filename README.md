@@ -199,8 +199,9 @@ The included [render.yaml](render.yaml) can create:
 | `train-system-web` | React static frontend |
 | `train-system-db` | PostgreSQL database |
 
-After connecting a new PostgreSQL database, create/register the first admin user
-again because the production database starts empty.
+After connecting a new PostgreSQL database, create the first admin user with
+`python create_admin.py` (run in `backend/`), because the production database
+starts empty and public registration only creates staff accounts.
 
 See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for more deployment details.
 

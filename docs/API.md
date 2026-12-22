@@ -10,11 +10,18 @@ login) require `Authorization: Bearer <token>`.
 
 | Method | Path | Body | Role |
 |--------|------|------|------|
-| POST | `/auth/register` | `username, email, password, full_name, role` | public |
+| POST | `/auth/register` | `username, email, password, full_name` | public |
 | POST | `/auth/login` | OAuth2 form: `username, password` | public |
 | GET  | `/auth/me` | – | any authenticated |
 
 Login returns a JWT token good for 24 hours plus the user's role.
+
+Registration always creates a `staff` account; a `role` sent in the body is
+ignored. Admins are created with `backend/create_admin.py`.
+
+After 5 wrong passwords in a row for the same account, login answers
+`429 Too Many Requests` (with a `Retry-After` header) for 15 minutes, even for
+the right password. A successful login resets the count.
 
 ## Trains
 
@@ -43,8 +50,12 @@ CRUD on `/schedules/`. List supports `origin`, `destination`, `departure_date`,
 | GET  | `/passengers/national-id/{nid}` | any |
 | **GET** | **`/passengers/{id}/bookings`** | **any (Sprint 3 - US-017)** |
 
+National IDs are masked to the last 4 digits (`******5678`) in every response
+except two: the reply to `POST /passengers/`, and `GET /passengers/{id}` when
+called by an admin.
+
 The booking-history endpoint returns `passenger`, a summary
-(`total_bookings, confirmed, cancelled, total_spent`) and a list of bookings
+(`total_bookings, confirmed, cancelled, completed, total_spent`) and a list of bookings
 ordered most-recent first.
 
 ## Reservations
@@ -56,6 +67,12 @@ ordered most-recent first.
 | GET  | `/reservations/{id}` | any |
 | GET  | `/reservations/ref/{booking_reference}` | any |
 | **DELETE** | **`/reservations/{id}`** | **any (Sprint 3 - US-012)** |
+
+A reservation's `status` is `confirmed`, `cancelled` or `completed`. Confirmed
+bookings become `completed` once the day of the trip has passed; a completed
+booking cannot be cancelled (`409`), and a trip that has already departed cannot
+be booked (`400`). A passenger may hold one confirmed booking per trip, and may
+book the same trip again after cancelling.
 
 ### Cancellation refund schedule
 

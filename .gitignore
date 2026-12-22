@@ -28,4 +28,6 @@ SE1-Project/.vite/
 # Test reports made by CI
 backend/test-report.xml
 backend/test-output.txt
+backend/test-report-postgres.xml
+backend/test-output-postgres.txt
 backend/backups/
