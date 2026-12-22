@@ -12,6 +12,8 @@ database is already up to date, so running it again is harmless.
    after cancelling
 """
 
+from contextlib import contextmanager
+
 from sqlalchemy import inspect, text
 
 OLD_CONSTRAINT = "unique_passenger_schedule"
@@ -19,6 +21,28 @@ ACTIVE_BOOKING_INDEX = (
     "CREATE UNIQUE INDEX IF NOT EXISTS uq_active_booking "
     "ON reservations (passenger_id, schedule_id) WHERE status = 'CONFIRMED'"
 )
+
+
+STARTUP_LOCK_ID = 815001  # any fixed number; only this app uses it
+
+
+@contextmanager
+def startup_lock(engine):
+    """Let one process at a time create and upgrade tables on PostgreSQL.
+
+    Two app instances starting together would otherwise run the same DDL at
+    once and one of them would crash with a deadlock or "already exists".
+    The second one waits here, then finds nothing left to do.
+    """
+    if engine.dialect.name != "postgresql":
+        yield
+        return
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        conn.execute(text("SELECT pg_advisory_lock(:id)"), {"id": STARTUP_LOCK_ID})
+        try:
+            yield
+        finally:
+            conn.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": STARTUP_LOCK_ID})
 
 
 def migrate_schema(engine):

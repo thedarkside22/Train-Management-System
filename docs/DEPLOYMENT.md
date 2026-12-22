@@ -198,6 +198,9 @@ place: it adds the `COMPLETED` reservation status and replaces the
 index. It is safe to run repeatedly. Take a database backup before the first
 deploy that includes it. Once bookings have been marked `COMPLETED`, do not roll
 back to a version from before this change: the old code cannot read that status.
+For the same reason, the old instance may answer reservation lists with errors for
+the minute or two in which both versions run during that deploy; deploy at a
+quiet time.
 
 ## 7. Backups (Sprint 3 stretch / US-018)
 

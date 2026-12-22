@@ -249,10 +249,19 @@ def test_d4_success_resets_the_counter(client, staff_token):
         assert _login(client, "staff1", "Wrong1234").status_code == 401
     assert _login(client, "staff1", PASSWORD).status_code == 200
     db = SessionLocal()
-    assert db.query(LoginAttempt).count() == 0
+    assert db.query(LoginAttempt).count() == 0  # the counter row is removed on success
     db.close()
     for _ in range(auth_routes.MAX_FAILED_LOGINS - 1):
         assert _login(client, "staff1", "Wrong1234").status_code == 401
+    assert _login(client, "staff1", PASSWORD).status_code == 200
+
+
+def test_d4_old_failures_stop_counting(client, staff_token, monkeypatch):
+    for _ in range(auth_routes.MAX_FAILED_LOGINS - 1):
+        assert _login(client, "staff1", "Wrong1234").status_code == 401
+    real_now = auth_routes._utcnow
+    monkeypatch.setattr(auth_routes, "_utcnow", lambda: real_now() + timedelta(minutes=16))
+    assert _login(client, "staff1", "Wrong1234").status_code == 401  # 1st of a new series, not the 5th
     assert _login(client, "staff1", PASSWORD).status_code == 200
 
 
@@ -304,3 +313,11 @@ def test_f4_cancelling_twice_at_once_returns_the_seat_once(client, admin_headers
 
     assert sorted(codes) == [200] + [409] * 7
     assert client.get(f"/api/schedules/{sid}", headers=staff_headers).json()["available_seats"] == 10
+
+
+@needs_postgres
+def test_d4_parallel_guesses_cannot_slip_past_the_limit(client, staff_token):
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        codes = list(pool.map(lambda _: _login(client, "staff1", "Wrong1234").status_code, range(20)))
+    assert codes.count(401) == auth_routes.MAX_FAILED_LOGINS
+    assert codes.count(429) == 20 - auth_routes.MAX_FAILED_LOGINS

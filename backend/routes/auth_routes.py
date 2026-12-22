@@ -42,19 +42,24 @@ def _too_many_attempts(minutes_left: int) -> HTTPException:
     )
 
 
-def _record_failure(db: Session, attempt, key: str, now: datetime):
+def _locked_attempt(db: Session, key: str) -> LoginAttempt:
+    """Fetch the counter row for this name, locked until the request ends.
+
+    The lock makes parallel guesses at one account wait for each other, so
+    they cannot all read the same count and slip past the limit. (SQLite
+    ignores the lock, as with seat booking.)
+    """
+    query = db.query(LoginAttempt).filter(LoginAttempt.identifier == key).with_for_update()
+    attempt = query.first()
     if attempt is None:
-        attempt = LoginAttempt(identifier=key, failed_count=0)
-        db.add(attempt)
-    attempt.failed_count += 1
-    attempt.last_failed_at = now
-    if attempt.failed_count >= MAX_FAILED_LOGINS:
-        attempt.locked_until = now + timedelta(minutes=LOCKOUT_MINUTES)
-    try:
-        db.commit()
-    except IntegrityError:
-        # Two failures for a new name arrived together; the other one was saved.
-        db.rollback()
+        try:
+            db.add(LoginAttempt(identifier=key, failed_count=0))
+            db.commit()
+        except IntegrityError:
+            # Another request for the same name created the row first.
+            db.rollback()
+        attempt = query.first()
+    return attempt
 
 
 @router.post("/register", response_model=UserProfileResponse, status_code=201)
@@ -94,25 +99,29 @@ def login(data: OAuth2PasswordRequestForm=Depends(), db: Session = Depends(get_d
     # After MAX_FAILED_LOGINS wrong passwords in a row the name is locked for
     # LOCKOUT_MINUTES. While locked even the right password is refused.
     now = _utcnow()
-    key = _attempt_key(user, identifier)
-    attempt = db.query(LoginAttempt).filter(LoginAttempt.identifier == key).first()
-    if attempt and attempt.locked_until:
-        if attempt.locked_until > now:
-            seconds_left = (attempt.locked_until - now).total_seconds()
-            raise _too_many_attempts(max(1, math.ceil(seconds_left / 60)))
-        # The lock has run out: start counting again from zero.
+    attempt = _locked_attempt(db, _attempt_key(user, identifier))
+    if attempt.locked_until and attempt.locked_until > now:
+        seconds_left = (attempt.locked_until - now).total_seconds()
+        raise _too_many_attempts(max(1, math.ceil(seconds_left / 60)))
+    # A lock that has run out, or failures older than the lockout window, no
+    # longer count: start again from zero.
+    window = timedelta(minutes=LOCKOUT_MINUTES)
+    if attempt.locked_until or (attempt.last_failed_at and now - attempt.last_failed_at > window):
         attempt.failed_count = 0
         attempt.locked_until = None
 
     if not user or not verify_password(data.password, user.hashed_password):
-        _record_failure(db, attempt, key, now)
+        attempt.failed_count += 1
+        attempt.last_failed_at = now
+        if attempt.failed_count >= MAX_FAILED_LOGINS:
+            attempt.locked_until = now + window
+        db.commit()
         raise HTTPException(401, "Invalid username or password")
     if not user.is_active:
         raise HTTPException(403, "Account deactivated")
 
-    if attempt:
-        db.delete(attempt)
-        db.commit()
+    db.delete(attempt)
+    db.commit()
 
     token = create_access_token(
         data={"sub": user.username, "user_id": user.id, "role": user.role.value},
