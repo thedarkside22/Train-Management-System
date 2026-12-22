@@ -3,7 +3,7 @@
 import os
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import jwt
@@ -25,7 +25,7 @@ def _import_auth(**env_changes):
             env[name] = value
     return subprocess.run(
         [sys.executable, "-c", "import auth"],
-        cwd=BACKEND_DIR, env=env, capture_output=True, text=True, timeout=120,
+        cwd=BACKEND_DIR, env=env, capture_output=True, text=True, timeout=120, check=False,
     )
 
 
@@ -42,7 +42,7 @@ def test_token_forged_with_the_old_published_key_is_rejected(client, admin_heade
     me = client.get("/api/auth/me", headers=admin_headers).json()
     forged = jwt.encode(
         {"sub": me["username"], "user_id": me["id"], "role": "admin",
-         "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
+         "exp": datetime.now(UTC) + timedelta(hours=1)},
         OLD_PUBLISHED_KEY, algorithm="HS256",
     )
 

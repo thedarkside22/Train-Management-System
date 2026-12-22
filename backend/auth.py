@@ -3,19 +3,19 @@ auth.py - Authentication System Sprint 1 - Ziyad
 Password hashing, JWT tokens, and role checking.
 """
 
-from datetime import datetime, timedelta,timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Optional
+
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-import jwt
 from jwt.exceptions import InvalidTokenError
 from passlib.context import CryptContext
 from sqlalchemy.orm import Session
+
 from app_secrets import load_secret
 from database import get_db
 from models import User
-
 
 # The signing key used to be written on this line. It is still in the public
 # git history, so anyone can forge a login token with it. It must never be reused.
@@ -29,7 +29,7 @@ if SECRET_KEY == LEAKED_SECRET_KEY:
     )
 
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 1440
+ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
 
 pwd_context = CryptContext(schemes=["bcrypt", "sha256_crypt"], deprecated="auto")
@@ -44,9 +44,9 @@ def verify_password(plain:str, hashed:str) -> bool:
     return pwd_context.verify(plain, hashed)
 
 
-def create_access_token(data:dict, expires_delta: Optional[timedelta] = None) -> str:
+def create_access_token(data:dict, expires_delta: timedelta | None = None) -> str:
     to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
+    expire = datetime.now(UTC) + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 

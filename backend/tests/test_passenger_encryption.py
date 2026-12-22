@@ -135,4 +135,4 @@ def test_filtering_on_an_encrypted_column_is_refused():
     from models import Passenger
 
     with pytest.raises(TypeError, match="_hash"):
-        Passenger.national_id == "1100000001"
+        _ = Passenger.national_id == "1100000001"

@@ -12,14 +12,10 @@ prepares the dataset that downstream sprints (or a notebook) can consume.
 
 from __future__ import annotations
 
-from datetime import date, datetime
-from typing import Iterable
-
 import pandas as pd
 from sqlalchemy.orm import Session
 
-from models import Reservation, Schedule, Train, Passenger
-
+from models import Passenger, Reservation, Schedule, Train
 
 # Saudi national / commonly observed holidays for feature flagging
 SAUDI_HOLIDAYS_MMDD: set[str] = {
@@ -80,7 +76,7 @@ def exploratory_analysis(df: pd.DataFrame) -> dict:
     revenue = float(df.loc[df["status"].isin(["confirmed", "completed"]), "price_paid"].sum())
 
     return {
-        "rows": int(len(df)),
+        "rows": len(df),
         "unique_passengers": int(df["passenger_id"].nunique()),
         "unique_routes": int(df.groupby(["origin", "destination"]).ngroups),
         "by_status": {str(k): int(v) for k, v in by_status.items()},

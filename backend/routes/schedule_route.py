@@ -3,17 +3,17 @@ schedule_route.py - Schedule Management by Khaled
 POST, GET list with filters, GET by id, PUT, DELETE
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import and_
-from typing import Optional
-from datetime import date
 import math
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import and_
+from sqlalchemy.orm import Session, joinedload
+
+from auth import get_current_user, require_role
 from database import get_db
 from models import Schedule, Train, TrainStatus
-from schemas import ScheduleCreate, ScheduleResponse, ScheduleUpdate, PaginatedResponse
-from auth import get_current_user, require_role
-
+from schemas import ScheduleCreate, ScheduleResponse, ScheduleUpdate
 
 router = APIRouter(prefix="/schedules", tags=["Schedules"])
 
@@ -33,6 +33,8 @@ def create_schedule(data: ScheduleCreate, db:Session=Depends(get_db), user=Depen
     train = db.query(Train).filter(Train.id == data.train_id).first()
     if not train:
         raise HTTPException(404, f"Train {data.train_id} not found")
+    if data.departure_date < date.today():
+        raise HTTPException(400, "Departure date cannot be in the past")
     if train.status != TrainStatus.ACTIVE:
         raise HTTPException(400, f"Train '{train.name}' is {train.status.value}, not active")
     dup = db.query(Schedule).filter(and_(
@@ -42,7 +44,7 @@ def create_schedule(data: ScheduleCreate, db:Session=Depends(get_db), user=Depen
     )).first()
 
     if dup:
-        raise HTTPException(409, f"Schedule already exists for this train at that date/time")
+        raise HTTPException(409, "Schedule already exists for this train at that date/time")
     
     schedule = Schedule(
         train_id=train.id, origin=data.origin, destination=data.destination,
@@ -56,8 +58,8 @@ def create_schedule(data: ScheduleCreate, db:Session=Depends(get_db), user=Depen
 
 @router.get("/")
 def list_schedules(
-    origin: Optional[str] = None, destination: Optional[str] = None,
-    departure_date: Optional[date] = None, train_id: Optional[int] = None,
+    origin: str | None = None, destination: str | None = None,
+    departure_date: date | None = None, train_id: int | None = None,
     available_only: bool = False,
     page: int = Query(1, ge=1), per_page:int = Query(10, ge=1,le=100),
     db: Session = Depends(get_db), user=Depends(get_current_user)
@@ -97,6 +99,9 @@ def update_schedule(schedule_id: int, data: ScheduleUpdate, db: Session=Depends(
     update_data = data.model_dump(exclude_unset=True)
     if not update_data:
         raise HTTPException(400, "No fields provided")
+    new_date = update_data.get("departure_date")
+    if new_date is not None and new_date != s.departure_date and new_date < date.today():
+        raise HTTPException(400, "Departure date cannot be in the past")
     new_origin = update_data.get("origin", s.origin)
     new_dest = update_data.get("destination", s.destination)
     if new_origin.lower() == new_dest.lower():
@@ -113,7 +118,12 @@ def delete_schedule(schedule_id:int, db:Session=Depends(get_db), user=Depends(re
     if not s:
         raise HTTPException(404, f"Schedule {schedule_id} not found")
     info = f"{s.train.name}: {s.origin} -> {s.destination} on {s.departure_date}"
+    # Deleting a schedule deletes its bookings with it (no refund, no record),
+    # so it is refused while any booking record exists.
     res_count = len(s.reservations) if s.reservations else 0
+    if res_count:
+        raise HTTPException(
+            409, f"Schedule ({info}) has {res_count} reservation(s) and cannot be deleted")
     db.delete(s); db.commit()
     return {"message": "Schedule deleted", "details": info, "reservations_cancelled": res_count}
 

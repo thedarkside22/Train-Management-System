@@ -166,7 +166,7 @@ def test_starting_the_app_upgrades_a_legacy_database(tmp_path):
 
     started = subprocess.run(
         [sys.executable, "-c", "import main"],
-        cwd=BACKEND_DIR, env=env, capture_output=True, text=True, timeout=120,
+        cwd=BACKEND_DIR, env=env, capture_output=True, text=True, timeout=120, check=False,
     )
 
     assert started.returncode == 0, started.stderr

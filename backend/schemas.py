@@ -6,14 +6,14 @@ Sprint 1: Auth schemas by Ziyad, Train schemas by Azzam
 Sprint 2: TrainUpdate by Azzam, Passenger schemas by Azzam, Schedule schemas by Khaled, Reservation schemas by Ziyad
 """
 
-from pydantic import BaseModel, Field, field_validator, model_validator
-from typing import Optional
-from datetime import datetime, date, time
-from enum import Enum
 import re
+from datetime import date, datetime, time
+from enum import Enum
+
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
-def mask_national_id(value: Optional[str]) -> Optional[str]:
+def mask_national_id(value: str | None) -> str | None:
     """Hide all but the last 4 digits: 1012345678 -> ******5678."""
     if not value:
         return value
@@ -108,10 +108,10 @@ class TrainCreate(BaseModel):
 
 
 class TrainUpdate(BaseModel):
-    name: Optional[str] = Field(None, min_length=2, max_length=100)
-    train_type: Optional[str] = Field(None, min_length=2, max_length=50)
-    total_seats: Optional[int] = Field(None, gt=0, le=2000)
-    status: Optional[TrainStatus] = None
+    name: str | None = Field(None, min_length=2, max_length=100)
+    train_type: str | None = Field(None, min_length=2, max_length=50)
+    total_seats: int | None = Field(None, gt=0, le=2000)
+    status: TrainStatus | None = None
 
 
 
@@ -140,7 +140,7 @@ class PaginatedResponse(BaseModel):
 class PassengerCreate(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=100)
     national_id: str = Field(..., description="Saudi national ID (10 digits)")
-    email: Optional[str] = Field(None, max_length=100)
+    email: str | None = Field(None, max_length=100)
     phone: str = Field(..., description="Saudi phone: 05XXXXXXXX")
 
 
@@ -182,16 +182,16 @@ class PassengerCreate(BaseModel):
 
 
 class PassengerUpdate(BaseModel):
-    full_name: Optional[str] = Field(None, min_length=2, max_length=100)
-    email: Optional[str] = Field(None, max_length=100)
-    phone: Optional[str] = None
+    full_name: str | None = Field(None, min_length=2, max_length=100)
+    email: str | None = Field(None, max_length=100)
+    phone: str | None = None
 
 
 class PassengerResponse(BaseModel):
     id: int
     full_name: str
     national_id: str
-    email: Optional[str]
+    email: str | None
     phone: str
     created_at: datetime
     model_config = {"from_attributes": True}
@@ -217,21 +217,20 @@ class ScheduleCreate(BaseModel):
 
     @model_validator(mode="after")
     def check_route(self):
-        if self.origin and self.destination:
-            if self.origin.lower() == self.destination.lower():
-                raise ValueError("Origin and destination cannot be the same")
+        if self.origin and self.destination and self.origin.lower() == self.destination.lower():
+            raise ValueError("Origin and destination cannot be the same")
         
         return self
     
 
 
 class ScheduleUpdate(BaseModel):
-    origin: Optional[str] = Field(None, min_length=2,max_length=100)
-    destination: Optional[str] = Field(None, min_length=2, max_length=100)
-    departure_date: Optional[date] = None
-    departure_time: Optional[time] = None
-    arrival_time: Optional[time] = None
-    ticket_price: Optional[float] = Field(None, gt=0, le=10000)
+    origin: str | None = Field(None, min_length=2,max_length=100)
+    destination: str | None = Field(None, min_length=2, max_length=100)
+    departure_date: date | None = None
+    departure_time: time | None = None
+    arrival_time: time | None = None
+    ticket_price: float | None = Field(None, gt=0, le=10000)
 
 
     @field_validator("origin", "destination")
@@ -325,5 +324,5 @@ class OccupancyPoint(BaseModel):
 
 class ReportRequest(BaseModel):
     period: str = Field(..., description="daily | weekly | monthly")
-    start_date: Optional[date] = None
-    end_date: Optional[date] = None
+    start_date: date | None = None
+    end_date: date | None = None

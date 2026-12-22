@@ -1,6 +1,10 @@
 """Phase 1 - Contingency plan for Risk 10 (Loss of User and Reservation Data).
 
-create_backup()        saves a snapshot of the SQLite database and keeps the 7 newest.
+create_backup()        saves a snapshot of a SQLite database file and keeps the 7 newest.
+backup_database()      saves a snapshot of whichever database the app uses
+                       (PostgreSQL in production) as a SQLite file, so the
+                       failover below can open it. Keeps the 7 newest.
+start_backup_job()     runs backup_database() at startup and then on a timer.
 latest_backup()        returns the newest snapshot, or None.
 activate_db_failover() tries the main database 3 times (waiting 1s, 2s, 4s).
                        If it is still down, it opens the newest snapshot in
@@ -11,11 +15,13 @@ import logging
 import os
 import shutil
 import sqlite3
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 
 logger = logging.getLogger("db_failover")
 
@@ -27,7 +33,7 @@ def _is_alive(engine) -> bool:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         return True
-    except Exception:
+    except SQLAlchemyError:
         return False
 
 
@@ -43,11 +49,85 @@ def create_backup(sqlite_path: str, backup_dir: str = "backups", keep: int = KEE
     src.close()
     dst.close()
 
-    snapshots = sorted(Path(backup_dir).glob("backup_*.db"))
-    for old in snapshots[:-keep]:
-        old.unlink()
+    _prune(backup_dir, keep)
     logger.info("Backup saved to %s", target)
     return target
+
+
+def _prune(backup_dir: str, keep: int):
+    for old in sorted(Path(backup_dir).glob("backup_*.db"))[:-keep]:
+        old.unlink()
+
+
+def backup_database(engine, metadata, backup_dir: str = "backups", keep: int = KEEP_BACKUPS) -> str:
+    """Save a snapshot of the app's database, whatever kind it is.
+
+    A SQLite file is copied with create_backup(). Any other database
+    (PostgreSQL) is copied table by table into a new SQLite file, so no
+    pg_dump program is needed on the server. Passenger data is written through
+    the same encrypted column types, so it is encrypted in the snapshot too.
+    """
+    if engine.dialect.name == "sqlite":
+        if not engine.url.database or engine.url.database == ":memory:":
+            raise ValueError("An in-memory SQLite database cannot be backed up")
+        return create_backup(engine.url.database, backup_dir, keep)
+
+    Path(backup_dir).mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    target = os.path.join(backup_dir, f"backup_{stamp}.db")
+    partial = target + ".partial"  # renamed when complete, so a half-written file is never used
+    snapshot = create_engine(f"sqlite:///{partial}")
+    try:
+        metadata.create_all(bind=snapshot)
+        # One read-only transaction, so every table is copied as of the same moment.
+        with engine.connect().execution_options(isolation_level="REPEATABLE READ") as src, \
+                snapshot.begin() as dst:
+            for table in metadata.sorted_tables:
+                rows = src.execute(table.select())
+                while batch := rows.mappings().fetchmany(1000):
+                    dst.execute(table.insert(), [dict(row) for row in batch])
+    except BaseException:
+        snapshot.dispose()
+        Path(partial).unlink(missing_ok=True)
+        raise
+    snapshot.dispose()
+    os.replace(partial, target)
+    _prune(backup_dir, keep)
+    logger.info("Backup saved to %s", target)
+    return target
+
+
+def start_backup_job(engine, metadata):
+    """Back up now and then every BACKUP_INTERVAL_HOURS, in a background thread.
+
+    Settings (environment variables):
+      BACKUP_ENABLED         "false" turns the job off (default: on)
+      BACKUP_DIR             where snapshots go (default: backups)
+      BACKUP_INTERVAL_HOURS  time between snapshots (default: 24)
+
+    A failed backup is logged and tried again next time; it never stops the app.
+    Returns the thread (call thread.stop.set() to end it), or None when the
+    job is turned off.
+    """
+    if os.getenv("BACKUP_ENABLED", "true").lower() in {"0", "false", "no", "off"}:
+        return None
+    backup_dir = os.getenv("BACKUP_DIR", "backups")
+    interval = max(float(os.getenv("BACKUP_INTERVAL_HOURS", "24")), 0.01) * 3600
+
+    stop = threading.Event()
+
+    def run():
+        while not stop.is_set():
+            try:
+                backup_database(engine, metadata, backup_dir)
+            except Exception:  # a backup problem must never take the app down
+                logger.exception("Backup failed; will try again at the next interval")
+            stop.wait(interval)
+
+    thread = threading.Thread(target=run, name="db-backup", daemon=True)
+    thread.stop = stop  # set it to end the job (the app does this on shutdown)
+    thread.start()
+    return thread
 
 
 def latest_backup(backup_dir: str = "backups"):

@@ -14,6 +14,8 @@ sys.path.insert(0, str(ROOT))
 # Fixed keys for the test run, so tests never read or create real key files.
 os.environ["DATA_ENCRYPTION_KEY"] = "test-only-encryption-key-do-not-use-in-production"
 os.environ["SECRET_KEY"] = "test-only-jwt-signing-key-do-not-use-in-production"
+# The app would otherwise start a backup thread for every test client.
+os.environ["BACKUP_ENABLED"] = "false"
 
 
 # The database is chosen here, at import time, because test modules import
@@ -46,6 +48,7 @@ def _isolated_db():
 @pytest.fixture()
 def client(_isolated_db):
     from fastapi.testclient import TestClient
+
     from database import Base, engine
     from main import app
 

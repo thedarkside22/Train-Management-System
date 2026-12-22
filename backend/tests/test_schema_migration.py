@@ -4,7 +4,8 @@ import pytest
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
-from database import Base, engine as app_engine
+from database import Base
+from database import engine as app_engine
 from schema_migration import OLD_CONSTRAINT, migrate_schema
 
 # The reservations table exactly as older versions created it on SQLite.
@@ -44,9 +45,9 @@ def _check_upgraded(engine):
     with engine.begin() as conn:  # passenger 1 cancelled, so may book the same trip again
         conn.execute(text(INSERT), {"id": 3, "p": 1, "s": 1, "ref": "TRN-CCCCCC", "status": "CONFIRMED"})
         conn.execute(text("UPDATE reservations SET status = 'COMPLETED' WHERE id = 3"))
-    with pytest.raises(IntegrityError):
-        with engine.begin() as conn:  # passenger 2 still has an active booking
-            conn.execute(text(INSERT), {"id": 4, "p": 2, "s": 1, "ref": "TRN-DDDDDD", "status": "CONFIRMED"})
+    # passenger 2 still has an active booking
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(text(INSERT), {"id": 4, "p": 2, "s": 1, "ref": "TRN-DDDDDD", "status": "CONFIRMED"})
 
 
 def test_sqlite_legacy_table_is_rebuilt_without_losing_rows(tmp_path):

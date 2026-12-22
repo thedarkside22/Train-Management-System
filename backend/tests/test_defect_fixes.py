@@ -10,9 +10,16 @@ from datetime import date, timedelta
 
 import pytest
 
-import routes.auth_routes as auth_routes
 from database import SessionLocal, engine
-from models import LoginAttempt, Reservation, ReservationStatus, Schedule, User, UserRole
+from models import (
+    LoginAttempt,
+    Reservation,
+    ReservationStatus,
+    Schedule,
+    User,
+    UserRole,
+)
+from routes import auth_routes
 
 PASSWORD = "Password1"
 needs_postgres = pytest.mark.skipif(
@@ -321,3 +328,90 @@ def test_d4_parallel_guesses_cannot_slip_past_the_limit(client, staff_token):
         codes = list(pool.map(lambda _: _login(client, "staff1", "Wrong1234").status_code, range(20)))
     assert codes.count(401) == auth_routes.MAX_FAILED_LOGINS
     assert codes.count(429) == 20 - auth_routes.MAX_FAILED_LOGINS
+
+
+# ---------- second list: deletes, past dates, seat counts, token lifetime ----------
+
+def test_schedule_or_train_with_bookings_cannot_be_deleted(client, admin_headers, staff_headers):
+    tid = _train(client, admin_headers)
+    sid = _schedule(client, admin_headers, tid)
+    empty = _schedule(client, admin_headers, tid, days_ahead=11)
+    ref = _book(client, staff_headers, _rider(client, staff_headers), sid).json()["booking_reference"]
+
+    r = client.delete(f"/api/schedules/{sid}", headers=admin_headers)
+    assert r.status_code == 409 and "1 reservation" in r.json()["detail"]
+    r = client.delete(f"/api/trains/{tid}", headers=admin_headers)
+    assert r.status_code == 409 and "1 reservation" in r.json()["detail"]
+    assert client.get(f"/api/reservations/ref/{ref}", headers=staff_headers).status_code == 200
+
+    # a cancelled booking is still a record worth keeping
+    rid = client.get(f"/api/reservations/ref/{ref}", headers=staff_headers).json()["id"]
+    client.delete(f"/api/reservations/{rid}", headers=staff_headers)
+    assert client.delete(f"/api/schedules/{sid}", headers=admin_headers).status_code == 409
+
+    # nothing booked: deleting still works
+    assert client.delete(f"/api/schedules/{empty}", headers=admin_headers).status_code == 200
+
+
+def test_train_without_bookings_can_still_be_deleted(client, admin_headers):
+    tid = _train(client, admin_headers)
+    _schedule(client, admin_headers, tid)
+    r = client.delete(f"/api/trains/{tid}", headers=admin_headers)
+    assert r.status_code == 200 and r.json()["deleted_schedules"] == 1
+
+
+def test_schedule_cannot_be_created_or_moved_into_the_past(client, admin_headers):
+    tid = _train(client, admin_headers)
+    body = {"train_id": tid, "origin": "Riyadh", "destination": "Jeddah",
+            "departure_date": (date.today() - timedelta(days=1)).isoformat(),
+            "departure_time": "08:00:00", "arrival_time": "12:00:00", "ticket_price": 100}
+    r = client.post("/api/schedules/", headers=admin_headers, json=body)
+    assert r.status_code == 400 and "past" in r.json()["detail"]
+
+    body["departure_date"] = date.today().isoformat()  # today is allowed
+    assert client.post("/api/schedules/", headers=admin_headers, json=body).status_code == 201
+
+    sid = _schedule(client, admin_headers, tid)
+    r = client.put(f"/api/schedules/{sid}", headers=admin_headers,
+                   json={"departure_date": (date.today() - timedelta(days=3)).isoformat()})
+    assert r.status_code == 400
+    # other edits to a trip that has already left are not blocked
+    _move_trip_to_yesterday(sid)
+    assert client.put(f"/api/schedules/{sid}", headers=admin_headers,
+                      json={"ticket_price": 120}).status_code == 200
+
+
+def test_changing_train_seats_updates_its_schedules(client, admin_headers, staff_headers):
+    tid = _train(client, admin_headers, seats=10)
+    busy, quiet = _schedule(client, admin_headers, tid, 5), _schedule(client, admin_headers, tid, 6)
+    for n in range(3):
+        assert _book(client, staff_headers, _rider(client, staff_headers, f"10{n:08d}"), busy).status_code == 201
+
+    def seats(sid):
+        s = client.get(f"/api/schedules/{sid}", headers=staff_headers).json()
+        return s["available_seats"], s["total_seats"]
+
+    assert client.put(f"/api/trains/{tid}", headers=admin_headers, json={"total_seats": 20}).status_code == 200
+    assert seats(busy) == (17, 20) and seats(quiet) == (20, 20)
+
+    assert client.put(f"/api/trains/{tid}", headers=admin_headers, json={"total_seats": 3}).status_code == 200
+    assert seats(busy) == (0, 3) and seats(quiet) == (3, 3)
+
+    r = client.put(f"/api/trains/{tid}", headers=admin_headers, json={"total_seats": 2})
+    assert r.status_code == 409 and "3 booked" in r.json()["detail"]
+    assert seats(busy) == (0, 3) and seats(quiet) == (3, 3)
+
+    # renaming does not touch seats
+    assert client.put(f"/api/trains/{tid}", headers=admin_headers, json={"name": "T9"}).status_code == 200
+    assert seats(busy) == (0, 3)
+
+
+def test_login_token_lasts_sixty_minutes(client, staff_token):
+    import jwt
+
+    from auth import ACCESS_TOKEN_EXPIRE_MINUTES
+
+    assert ACCESS_TOKEN_EXPIRE_MINUTES == 60
+    claims = jwt.decode(staff_token, options={"verify_signature": False})
+    lifetime = claims["exp"] - __import__("time").time()
+    assert 59 * 60 < lifetime <= 60 * 60

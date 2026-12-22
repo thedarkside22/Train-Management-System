@@ -204,6 +204,31 @@ quiet time.
 
 ## 7. Backups (Sprint 3 stretch / US-018)
 
+### Built-in snapshots
+
+The app backs itself up: at startup and then every 24 hours it writes a snapshot
+of the whole database to `backups/backup_<timestamp>.db` and keeps the 7 newest
+(`contingency/db_failover.py`). On PostgreSQL the snapshot is a SQLite copy made
+table by table, so no `pg_dump` is needed; passenger data stays encrypted in it.
+`activate_db_failover()` can open the newest snapshot read-only.
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `BACKUP_ENABLED` | `true` | `false` turns the job off |
+| `BACKUP_DIR` | `backups` | where snapshots are written |
+| `BACKUP_INTERVAL_HOURS` | `24` | time between snapshots |
+
+Limits to know about:
+
+- On Railway and Render the container's disk is erased on every deploy or
+  restart. Mount a persistent volume and point `BACKUP_DIR` at it, otherwise the
+  snapshots only survive until the next deploy. The provider's own database
+  backups remain the main protection.
+- `activate_db_failover()` is not called by the running app: switching to a
+  snapshot when the database is down is still a manual step.
+
+### pg_dump on your own server
+
 Daily PostgreSQL dump to `/var/backups/trains/`:
 
 ```bash

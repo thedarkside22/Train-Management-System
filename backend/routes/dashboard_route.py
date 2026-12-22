@@ -5,17 +5,25 @@ Real-time aggregate metrics: trains, schedules, passengers, bookings,
 revenue, occupancy. Designed for /admin/dashboard.
 """
 
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
+
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, and_
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
-from database import get_db
-from models import Train, TrainStatus, Schedule, Passenger, Reservation, ReservationStatus, SOLD_STATUSES
-from routes.reservation_route import complete_past_reservations
-from schemas import DashboardStats, RevenuePoint, OccupancyPoint
 from auth import require_role
-
+from database import get_db
+from models import (
+    SOLD_STATUSES,
+    Passenger,
+    Reservation,
+    ReservationStatus,
+    Schedule,
+    Train,
+    TrainStatus,
+)
+from routes.reservation_route import complete_past_reservations
+from schemas import DashboardStats, OccupancyPoint, RevenuePoint
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 

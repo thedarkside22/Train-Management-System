@@ -4,18 +4,25 @@ POST (book), GET list, GET by id, GET by reference
 Sprint 3 - Azzam: DELETE (cancel) with seat reallocation + refund logic
 """
 
-from datetime import datetime, date
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import and_, select
-from sqlalchemy.exc import IntegrityError
-from typing import Optional
-import math, string, random
-from database import get_db
-from models import Reservation, Schedule, Passenger, ReservationStatus
-from schemas import ReservationCreate, BookingConfirmation, PaginatedResponse, CancellationResponse, mask_national_id
-from auth import get_current_user
+import math
+import random
+import string
+from datetime import date, datetime
 
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import and_, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session, joinedload
+
+from auth import get_current_user
+from database import get_db
+from models import Passenger, Reservation, ReservationStatus, Schedule
+from schemas import (
+    BookingConfirmation,
+    CancellationResponse,
+    ReservationCreate,
+    mask_national_id,
+)
 
 router = APIRouter(prefix="/reservations", tags=["Reservations"])
 
@@ -105,9 +112,9 @@ def book_ticket(data: ReservationCreate, db:Session=Depends(get_db), user=Depend
         # past the check above (two requests for the same passenger at once).
         db.rollback()
         raise HTTPException(409, "Passenger already has a booking on this schedule")
-    except Exception as e:
+    except SQLAlchemyError as e:
         db.rollback()
-        raise HTTPException(500, f"Booking failed: {str(e)}")
+        raise HTTPException(500, f"Booking failed: {e!s}")
     
 
     return BookingConfirmation(
@@ -123,8 +130,8 @@ def book_ticket(data: ReservationCreate, db:Session=Depends(get_db), user=Depend
 @router.get("/")
 def list_reservation(
     page: int = Query(1, ge=1), per_page:int =Query(10, ge=1, le=100),
-    status_filter: Optional[ReservationStatus] = Query(None, alias="status"),
-    passenger_id: Optional[int] = None, schedule_id: Optional[int] = None,
+    status_filter: ReservationStatus | None = Query(None, alias="status"),
+    passenger_id: int | None = None, schedule_id: int | None = None,
     db: Session = Depends(get_db), user=Depends(get_current_user)
 ):
     complete_past_reservations(db)
@@ -220,9 +227,9 @@ def cancel_reservation(reservation_id: int, db: Session = Depends(get_db), user=
         r.schedule.available_seats += 1
 
         db.commit(); db.refresh(r)
-    except Exception as e:
+    except SQLAlchemyError as e:
         db.rollback()
-        raise HTTPException(500, f"Cancellation failed: {str(e)}")
+        raise HTTPException(500, f"Cancellation failed: {e!s}")
 
     return CancellationResponse(
         message="Reservation cancelled. Seat returned to inventory.",

@@ -14,7 +14,8 @@ login) require `Authorization: Bearer <token>`.
 | POST | `/auth/login` | OAuth2 form: `username, password` | public |
 | GET  | `/auth/me` | – | any authenticated |
 
-Login returns a JWT token good for 24 hours plus the user's role.
+Login returns a JWT token good for 60 minutes plus the user's role. When it
+expires the API answers `401` and the website returns to the login page.
 
 Registration always creates a `staff` account; a `role` sent in the body is
 ignored. Admins are created with `backend/create_admin.py`.
@@ -73,6 +74,12 @@ bookings become `completed` once the day of the trip has passed; a completed
 booking cannot be cancelled (`409`), and a trip that has already departed cannot
 be booked (`400`). A passenger may hold one confirmed booking per trip, and may
 book the same trip again after cancelling.
+
+Deleting a train or a schedule that has any reservation on record (cancelled and
+completed ones included) is refused with `409`. A schedule cannot be created in,
+or moved to, a past date (`400`). Changing a train's `total_seats` adjusts the
+free seats of all its schedules, and is refused with `409` if it would go below
+the seats already booked.
 
 ### Cancellation refund schedule
 

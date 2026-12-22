@@ -5,17 +5,24 @@ POST /api/auth/register, POST /api/auth/login, GET /api/auth/me
 
 
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+from auth import (
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+    create_access_token,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
 from database import get_db
 from models import LoginAttempt, User, UserRole
-from schemas import UserRegister, UserLogin, TokenResponse, UserProfileResponse
-from auth import hash_password, verify_password, create_access_token, get_current_user, ACCESS_TOKEN_EXPIRE_MINUTES
-
+from schemas import TokenResponse, UserProfileResponse, UserRegister
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -24,7 +31,7 @@ LOCKOUT_MINUTES = 15
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 def _attempt_key(user, identifier: str) -> str:

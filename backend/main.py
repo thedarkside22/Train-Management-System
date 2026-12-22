@@ -7,21 +7,23 @@ Sprint 3: + cancellation, dashboard stats, reports, booking history, analytics
 """
 
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from database import engine, Base
-from encryption_migration import migrate_passenger_encryption
-from schema_migration import migrate_schema, startup_lock
-from routes.auth_routes import router as auth_router
-from routes.train_routes import router as train_router
-from routes.passenger_route import router as passenger_route
-from routes.schedule_route import router as schedule_router
-from routes.reservation_route import router as reservation_router
-from routes.dashboard_route import router as dashboard_router
-from routes.reports_route import router as reports_router
-from routes.analytics_route import router as analytics_router
 
+from contingency.db_failover import start_backup_job
+from database import Base, engine
+from encryption_migration import migrate_passenger_encryption
+from routes.analytics_route import router as analytics_router
+from routes.auth_routes import router as auth_router
+from routes.dashboard_route import router as dashboard_router
+from routes.passenger_route import router as passenger_route
+from routes.reports_route import router as reports_router
+from routes.reservation_route import router as reservation_router
+from routes.schedule_route import router as schedule_router
+from routes.train_routes import router as train_router
+from schema_migration import migrate_schema, startup_lock
 
 with startup_lock(engine):
     Base.metadata.create_all(bind=engine)
@@ -37,7 +39,17 @@ def get_cors_origins():
     origins = [origin.strip().rstrip("/") for origin in configured.split(",") if origin.strip()]
     return defaults + [origin for origin in origins if origin not in defaults]
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Snapshot the database now and then once a day (see contingency/db_failover.py).
+    backup_job = start_backup_job(engine, Base.metadata)
+    yield
+    if backup_job:
+        backup_job.stop.set()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Train Schedule and Reservation System",
     version="0.3.0",
     description="Sprint 3 - cancellation, admin dashboard, reports, analytics, booking history.",

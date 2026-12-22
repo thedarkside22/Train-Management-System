@@ -8,10 +8,13 @@ Heavy ML training is intentionally out of scope; this exposes the pipeline outpu
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from database import get_db
+from analytics.data_prep import (
+    collect_bookings,
+    exploratory_analysis,
+    feature_engineering,
+)
 from auth import require_role
-from analytics.data_prep import collect_bookings, exploratory_analysis, feature_engineering
-
+from database import get_db
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
@@ -37,7 +40,7 @@ def features(limit: int = 50, db: Session = Depends(get_db), _=Depends(require_r
             if hasattr(v, "isoformat"):
                 row[k] = v.isoformat()
     return {
-        "rows": int(len(feat)),
+        "rows": len(feat),
         "columns": list(feat.columns),
         "preview": preview,
     }

@@ -1,0 +1,10 @@
+# Lint settings for the backend. CI fails the build on any error (backend-ci.yml).
+target-version = "py311"
+
+[lint]
+ignore = [
+    # FastAPI declares dependencies as default arguments: `db = Depends(get_db)`.
+    "B008",
+    # Dates are compared in the server's local day on purpose (see _refund_percentage).
+    "DTZ",
+]

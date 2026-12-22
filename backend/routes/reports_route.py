@@ -7,22 +7,20 @@ Daily / weekly / monthly aggregates with PDF and CSV export.
 import csv
 import io
 from datetime import date, datetime, timedelta
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, and_
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
-from database import get_db
-from models import Reservation, Schedule, Train, ReservationStatus, SOLD_STATUSES
 from auth import require_role
-
+from database import get_db
+from models import SOLD_STATUSES, Reservation, ReservationStatus, Schedule
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
 
 
-def _resolve_window(period: str, start: Optional[date], end: Optional[date]) -> tuple[date, date]:
+def _resolve_window(period: str, start: date | None, end: date | None) -> tuple[date, date]:
     today = date.today()
     if period == "daily":
         s = start or today
@@ -113,8 +111,8 @@ def _aggregate(db: Session, start: date, end: date) -> dict:
 @router.get("/")
 def generate_report(
     period: str = Query("daily", pattern="^(daily|weekly|monthly)$"),
-    start_date: Optional[date] = None,
-    end_date: Optional[date] = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
     db: Session = Depends(get_db),
     _=Depends(require_role("admin")),
 ):
@@ -125,8 +123,8 @@ def generate_report(
 @router.get("/export/csv")
 def export_csv(
     period: str = Query("daily", pattern="^(daily|weekly|monthly)$"),
-    start_date: Optional[date] = None,
-    end_date: Optional[date] = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
     db: Session = Depends(get_db),
     _=Depends(require_role("admin")),
 ):
@@ -164,8 +162,8 @@ def export_csv(
 @router.get("/export/pdf")
 def export_pdf(
     period: str = Query("daily", pattern="^(daily|weekly|monthly)$"),
-    start_date: Optional[date] = None,
-    end_date: Optional[date] = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
     db: Session = Depends(get_db),
     _=Depends(require_role("admin")),
 ):
@@ -173,7 +171,13 @@ def export_pdf(
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4
         from reportlab.lib.styles import getSampleStyleSheet
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+        from reportlab.platypus import (
+            Paragraph,
+            SimpleDocTemplate,
+            Spacer,
+            Table,
+            TableStyle,
+        )
     except ImportError:
         raise HTTPException(500, "PDF generation requires reportlab. Run: pip install reportlab")
 

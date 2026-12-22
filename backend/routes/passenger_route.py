@@ -4,18 +4,23 @@ POST, GET list, GET by id, GET by national_id
 Sprint 3 - Azzam: GET /api/passengers/{id}/bookings (US-017)
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import or_
-from typing import Optional
 import math
-from database import get_db
-from models import Passenger, Reservation, Schedule
-from schemas import PassengerCreate, PassengerUpdate, PassengerResponse, PaginatedResponse, mask_national_id
-from routes.reservation_route import complete_past_reservations
-from auth import get_current_user
-from encryption import blind_index
 
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import or_
+from sqlalchemy.orm import Session, joinedload
+
+from auth import get_current_user
+from database import get_db
+from encryption import blind_index
+from models import Passenger, Reservation, Schedule
+from routes.reservation_route import complete_past_reservations
+from schemas import (
+    PaginatedResponse,
+    PassengerCreate,
+    PassengerResponse,
+    mask_national_id,
+)
 
 router = APIRouter(prefix="/passengers", tags=["Passengers"])
 
@@ -34,8 +39,8 @@ def _masked(p: Passenger) -> PassengerResponse:
 def register_passenger(data: PassengerCreate, db:Session = Depends(get_db), user=Depends(get_current_user)):
     if db.query(Passenger).filter(Passenger.national_id_hash == blind_index("national_id", data.national_id)).first():
         raise HTTPException(409, f"National ID '{data.national_id}' already registered")
-    if data.email:
-        if db.query(Passenger).filter(Passenger.email_hash == blind_index("email", data.email)).first():
+    if data.email and db.query(Passenger).filter(
+            Passenger.email_hash == blind_index("email", data.email)).first():
             raise HTTPException(409, f"Email '{data.email}' already registered")
     passenger = Passenger(**data.model_dump())
     db.add(passenger); db.commit(); db.refresh(passenger)
@@ -45,7 +50,7 @@ def register_passenger(data: PassengerCreate, db:Session = Depends(get_db), user
 @router.get("/", response_model=PaginatedResponse)
 def list_passengers(
     page: int = Query(1, ge=1), per_page: int = Query(10, ge=1, le=100),
-    search:Optional[str] = None,
+    search:str | None = None,
     db:Session = Depends(get_db), user=Depends(get_current_user)
 ):
     q = db.query(Passenger)
@@ -87,7 +92,7 @@ def get_by_national_id(national_id: str, db: Session=Depends(get_db), user=Depen
 @router.get("/{passenger_id}/bookings")
 def get_passenger_bookings(
     passenger_id: int,
-    status: Optional[str] = None,
+    status: str | None = None,
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):

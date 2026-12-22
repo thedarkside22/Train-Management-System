@@ -7,14 +7,28 @@ Sprint 2: Schedule, Passenger, Reservation
 """
 
 
-from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, ForeignKey, Enum, Date, Time, CheckConstraint, Index, text
-
-from sqlalchemy.orm import relationship, validates
-from sqlalchemy.sql import func
-from database import Base
-from encryption import EncryptedString, blind_index
 import enum
 
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Time,
+    text,
+)
+from sqlalchemy.orm import relationship, validates
+from sqlalchemy.sql import func
+
+from database import Base
+from encryption import EncryptedString, blind_index
 
 
 class UserRole(str, enum.Enum):
