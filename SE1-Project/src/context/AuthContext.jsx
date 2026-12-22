@@ -72,7 +72,7 @@ export function AuthProvider({ children }) {
         return userData;
     };
 
-    const register = async (username, name, email, password, role = 'staff') => {
+    const register = async (username, name, email, password) => {
 
         if (USE_MOCK) {
             await new Promise((r) => setTimeout(r, 500));
@@ -97,7 +97,6 @@ export function AuthProvider({ children }) {
                 email,
                 password,
                 full_name: name,
-                role: role,
             }),
         });
 

@@ -58,10 +58,11 @@ const BookingHistoryPanel = () => {
 
             {history && (
                 <div>
-                    <div className="bg-gray-50 border border-gray-200 rounded p-3 mb-4 grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
+                    <div className="bg-gray-50 border border-gray-200 rounded p-3 mb-4 grid grid-cols-2 md:grid-cols-5 gap-2 text-sm">
                         <div><span className="text-gray-500">Name:</span> <b>{history.passenger.full_name}</b></div>
                         <div><span className="text-gray-500">Total:</span> <b>{history.summary.total_bookings}</b></div>
                         <div><span className="text-gray-500">Confirmed:</span> <b>{history.summary.confirmed}</b></div>
+                        <div><span className="text-gray-500">Completed:</span> <b>{history.summary.completed ?? 0}</b></div>
                         <div><span className="text-gray-500">Spent:</span> <b>{history.summary.total_spent.toFixed(2)} SAR</b></div>
                     </div>
 
@@ -86,7 +87,7 @@ const BookingHistoryPanel = () => {
                                         <td className="p-2">{b.origin} → {b.destination}</td>
                                         <td className="p-2">{b.departure_date} {b.departure_time}</td>
                                         <td className="p-2">
-                                            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${b.status === 'confirmed' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
+                                            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${b.status === 'confirmed' ? 'bg-green-100 text-green-800' : b.status === 'completed' ? 'bg-blue-100 text-blue-800' : 'bg-red-100 text-red-800'}`}>
                                                 {b.status.toUpperCase()}
                                             </span>
                                         </td>

@@ -7,12 +7,13 @@ Sprint 3 - Azzam: DELETE (cancel) with seat reallocation + refund logic
 from datetime import datetime, date
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import and_
+from sqlalchemy import and_, select
+from sqlalchemy.exc import IntegrityError
 from typing import Optional
 import math, string, random
 from database import get_db
 from models import Reservation, Schedule, Passenger, ReservationStatus
-from schemas import ReservationCreate, BookingConfirmation, PaginatedResponse, CancellationResponse
+from schemas import ReservationCreate, BookingConfirmation, PaginatedResponse, CancellationResponse, mask_national_id
 from auth import get_current_user
 
 
@@ -23,6 +24,22 @@ def _gen_ref() -> str:
     return "TRN-" + ''.join(random.choices(string.ascii_uppercase+string.digits, k=6))
 
 
+def complete_past_reservations(db: Session) -> int:
+    """Mark confirmed bookings as completed once the day of their trip has passed.
+
+    Called before reservations are read, so the status is always up to date
+    without needing a background job.
+    """
+    past_trips = select(Schedule.id).where(Schedule.departure_date < date.today())
+    changed = db.query(Reservation).filter(
+        Reservation.status == ReservationStatus.CONFIRMED,
+        Reservation.schedule_id.in_(past_trips),
+    ).update({Reservation.status: ReservationStatus.COMPLETED}, synchronize_session=False)
+    if changed:
+        db.commit()
+    return changed
+
+
 def _reservation_dict(r) -> dict:
     return {
         "id": r.id, "booking_reference": r.booking_reference,
@@ -30,7 +47,7 @@ def _reservation_dict(r) -> dict:
         "booked_at": r.booked_at.isoformat() if r.booked_at else None,
         "cancelled_at": r.cancelled_at.isoformat() if r.cancelled_at else None,
         "passenger_name": r.passenger.full_name,
-        "passenger_national_id": r.passenger.national_id,
+        "passenger_national_id": mask_national_id(r.passenger.national_id),
         "schedule_origin": r.schedule.origin,
         "schedule_destination": r.schedule.destination,
         "departure_date": str(r.schedule.departure_date),
@@ -47,11 +64,17 @@ def book_ticket(data: ReservationCreate, db:Session=Depends(get_db), user=Depend
         raise HTTPException(404, f"Passenger {data.passenger_id} not found. Register them first.")
     
 
-    schedule = db.query(Schedule).options(joinedload(Schedule.train))\
-                .filter(Schedule.id == data.schedule_id).first()
+    # Lock the trip's row until this booking commits, so two requests cannot
+    # both see the last free seat. No joinedload here: PostgreSQL refuses
+    # FOR UPDATE on the outer join it would add. (SQLite ignores the lock.)
+    schedule = db.query(Schedule).filter(Schedule.id == data.schedule_id)\
+                .with_for_update().first()
     if not schedule:
         raise HTTPException(404, f"Schedule {data.schedule_id} not found")
-    
+
+    if schedule.departure_date < date.today():
+        raise HTTPException(400, f"Schedule {data.schedule_id} has already departed")
+
     if schedule.available_seats <= 0:
         raise HTTPException(400, f"No seats available on {schedule.train.name}"
                             f"({schedule.origin} -> {schedule.destination})")
@@ -77,6 +100,11 @@ def book_ticket(data: ReservationCreate, db:Session=Depends(get_db), user=Depend
         schedule.available_seats -=1
         db.commit(); db.refresh(reservation)
     
+    except IntegrityError:
+        # The unique index on active bookings caught a duplicate that slipped
+        # past the check above (two requests for the same passenger at once).
+        db.rollback()
+        raise HTTPException(409, "Passenger already has a booking on this schedule")
     except Exception as e:
         db.rollback()
         raise HTTPException(500, f"Booking failed: {str(e)}")
@@ -99,6 +127,7 @@ def list_reservation(
     passenger_id: Optional[int] = None, schedule_id: Optional[int] = None,
     db: Session = Depends(get_db), user=Depends(get_current_user)
 ):
+    complete_past_reservations(db)
     q = db.query(Reservation).options(
         joinedload(Reservation.passenger),
         joinedload(Reservation.schedule).joinedload(Schedule.train)
@@ -119,6 +148,7 @@ def list_reservation(
 
 @router.get("/{reservation_id}")
 def get_reservation(reservation_id: int , db:Session=Depends(get_db), user=Depends(get_current_user)):
+    complete_past_reservations(db)
     r = db.query(Reservation).options(
         joinedload(Reservation.passenger),
         joinedload(Reservation.schedule).joinedload(Schedule.train)
@@ -126,8 +156,11 @@ def get_reservation(reservation_id: int , db:Session=Depends(get_db), user=Depen
     if not r:
         raise HTTPException(404, f"Reservation {reservation_id} not found")
     return _reservation_dict(r)
+
+
 @router.get("/ref/{booking_reference}")
 def get_by_reference(booking_reference:str, db: Session=Depends(get_db), user=Depends(get_current_user)):
+    complete_past_reservations(db)
     r = db.query(Reservation).options(
         joinedload(Reservation.passenger),
         joinedload(Reservation.schedule).joinedload(Schedule.train)
@@ -159,14 +192,23 @@ def _refund_percentage(departure_date: date) -> float:
 @router.delete("/{reservation_id}", response_model=CancellationResponse)
 def cancel_reservation(reservation_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     """Cancel a reservation. Reallocates the seat and computes a refund."""
-    r = db.query(Reservation).options(
-        joinedload(Reservation.passenger),
-        joinedload(Reservation.schedule).joinedload(Schedule.train)
-    ).filter(Reservation.id == reservation_id).first()
+    complete_past_reservations(db)
+
+    found = db.query(Reservation.schedule_id).filter(Reservation.id == reservation_id).first()
+    if not found:
+        raise HTTPException(404, f"Reservation {reservation_id} not found")
+
+    # Lock the trip first and the booking second (the same order booking uses),
+    # so two cancellations of one booking cannot both return the seat.
+    db.query(Schedule).filter(Schedule.id == found.schedule_id).with_for_update().first()
+    r = db.query(Reservation).filter(Reservation.id == reservation_id)\
+          .with_for_update().populate_existing().first()
     if not r:
         raise HTTPException(404, f"Reservation {reservation_id} not found")
     if r.status == ReservationStatus.CANCELLED:
         raise HTTPException(409, f"Reservation {r.booking_reference} is already cancelled")
+    if r.status == ReservationStatus.COMPLETED:
+        raise HTTPException(409, f"Reservation {r.booking_reference} is for a completed trip and cannot be cancelled")
 
     try:
         pct = _refund_percentage(r.schedule.departure_date)

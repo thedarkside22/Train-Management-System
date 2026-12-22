@@ -13,6 +13,13 @@ from enum import Enum
 import re
 
 
+def mask_national_id(value: Optional[str]) -> Optional[str]:
+    """Hide all but the last 4 digits: 1012345678 -> ******5678."""
+    if not value:
+        return value
+    return "*" * max(len(value) - 4, 0) + value[-4:]
+
+
 class UserRole(str, Enum):
     ADMIN = "admin"
     STAFF = "staff"
@@ -30,7 +37,8 @@ class UserRegister(BaseModel):
     email: str = Field(..., max_length=100)
     password: str = Field(..., min_length=8, max_length=100)
     full_name: str = Field(..., min_length=2, max_length=100)
-    role: UserRole = Field(default= UserRole.STAFF)
+    # No role field: public registration always creates a staff account.
+    # Admins are created with create_admin.py.
 
 
     @field_validator("password")
@@ -292,6 +300,7 @@ class DashboardStats(BaseModel):
     total_reservations: int
     confirmed_reservations: int
     cancelled_reservations: int
+    completed_reservations: int = 0
     bookings_today: int
     revenue_today: float
     revenue_this_week: float

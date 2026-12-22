@@ -135,7 +135,6 @@ def test_bb_trk_03_rider_history_lists_all_trips(client, admin_headers, staff_he
     assert len(r.json()["bookings"]) == 2
 
 
-@pytest.mark.xfail(reason="D2: booking again after a cancellation returns HTTP 500")
 def test_bb_trk_04_book_again_after_cancel(client, admin_headers, staff_headers):
     sid = _schedule(client, admin_headers, _train(client, admin_headers))
     pid = _rider(client, staff_headers)
@@ -145,7 +144,6 @@ def test_bb_trk_04_book_again_after_cancel(client, admin_headers, staff_headers)
     assert _book(client, staff_headers, pid, sid).status_code == 201
 
 
-@pytest.mark.xfail(reason="D3: there is no completed status, so finished trips cannot be tracked")
 def test_bb_trk_05_list_completed_trips(client, staff_headers):
     r = client.get("/api/reservations/", headers=staff_headers, params={"status": "completed"})
     assert r.status_code == 200
@@ -162,13 +160,11 @@ def test_bb_sec_02_staff_cannot_open_admin_dashboard(client, staff_headers):
     assert client.get("/api/dashboard/stats", headers=staff_headers).status_code == 403
 
 
-@pytest.mark.xfail(reason="F2 (Phase 2): public registration accepts role admin")
 def test_bb_sec_03_public_register_cannot_create_admin(client):
     r = _register(client, "eve", role="admin")
     assert r.status_code == 422 or r.json().get("role") == "staff"
 
 
-@pytest.mark.xfail(reason="D4: no limit on failed logins")
 def test_bb_sec_04_login_blocked_after_many_failures(client, staff_token):
     for _ in range(12):
         client.post("/api/auth/login", data={"username": "staff1", "password": "Wrong1234"})
@@ -188,8 +184,10 @@ def test_bb_sec_05_input_rules(client, username, password, email, expected):
     assert _register(client, username, password=password, email=email).status_code == expected
 
 
-@pytest.mark.xfail(reason="F3 (Phase 2): every logged-in account sees full national IDs")
 def test_bb_sec_06_national_id_hidden_in_passenger_list(client, staff_headers):
     _rider(client, staff_headers, national_id="1012345678")
     items = client.get("/api/passengers/", headers=staff_headers).json()["items"]
-    assert "1012345678" not in str(items)
+    # Checked on the national_id field itself: the _rider() helper also puts the
+    # number inside the email address, so searching the whole response for it
+    # would fail even when the ID is masked.
+    assert [p["national_id"] for p in items] == ["******5678"]

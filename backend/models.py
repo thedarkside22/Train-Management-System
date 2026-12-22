@@ -7,7 +7,7 @@ Sprint 2: Schedule, Passenger, Reservation
 """
 
 
-from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, ForeignKey, Enum, Date, Time, CheckConstraint, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, ForeignKey, Enum, Date, Time, CheckConstraint, Index, text
 
 from sqlalchemy.orm import relationship, validates
 from sqlalchemy.sql import func
@@ -32,6 +32,12 @@ class ReservationStatus(str, enum.Enum):
     CONFIRMED = "confirmed"
     CANCELLED = "cancelled"
     PENDING = "pending"
+    COMPLETED = "completed"  # the trip's day has passed
+
+
+# Bookings that were paid for and not refunded. Revenue and booking counts use
+# both, so a trip does not vanish from the reports once it has departed.
+SOLD_STATUSES = (ReservationStatus.CONFIRMED, ReservationStatus.COMPLETED)
 
 
 class User(Base):
@@ -98,8 +104,12 @@ class Reservation(Base):
 
     passenger = relationship("Passenger", back_populates="reservations")
     schedule = relationship("Schedule", back_populates="reservations")
+    # One *active* booking per passenger per trip. Cancelled and completed rows
+    # are left out, so a passenger can book again after cancelling.
     __table_args__ = (
-        UniqueConstraint("passenger_id", "schedule_id", name="unique_passenger_schedule"),
+        Index("uq_active_booking", "passenger_id", "schedule_id", unique=True,
+              postgresql_where=text("status = 'CONFIRMED'"),
+              sqlite_where=text("status = 'CONFIRMED'")),
     )
 
 
@@ -125,4 +135,16 @@ class Passenger(Base):
     def _keep_blind_index_in_sync(self, field, value):
         setattr(self, f"{field}_hash", None if value is None else blind_index(field, value))
         return value
- 
+
+
+class LoginAttempt(Base):
+    """Failed logins per account name, used to lock out password guessing."""
+    __tablename__ = "login_attempts"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    # "user:<id>" for a real account, otherwise the lower-cased name that was typed.
+    identifier = Column(String(120), unique=True, nullable=False, index=True)
+    failed_count = Column(Integer, nullable=False, default=0)
+    # Naive UTC, so SQLite and PostgreSQL behave the same.
+    last_failed_at = Column(DateTime, nullable=True)
+    locked_until = Column(DateTime, nullable=True)

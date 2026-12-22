@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from database import engine, Base
 from encryption_migration import migrate_passenger_encryption
+from schema_migration import migrate_schema
 from routes.auth_routes import router as auth_router
 from routes.train_routes import router as train_router
 from routes.passenger_route import router as passenger_route
@@ -23,6 +24,8 @@ from routes.analytics_route import router as analytics_router
 
 
 Base.metadata.create_all(bind=engine)
+# Brings tables made by older versions up to date. Does nothing once upgraded.
+migrate_schema(engine)
 # Encrypts passenger data left in plaintext by older versions. Does nothing once upgraded.
 migrate_passenger_encryption(engine)
 

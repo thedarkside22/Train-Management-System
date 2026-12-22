@@ -110,6 +110,7 @@ const DashboardOverview = () => {
                 <StatCard label="Total Passengers" value={stats.total_passengers} color="purple" />
                 <StatCard label="Confirmed" value={stats.confirmed_reservations} color="green" />
                 <StatCard label="Cancelled" value={stats.cancelled_reservations} color="amber" />
+                <StatCard label="Completed" value={stats.completed_reservations ?? 0} color="blue" />
                 <StatCard label="Avg Occupancy" value={`${Math.round(stats.average_occupancy * 100)}%`} color="blue" />
             </div>
 

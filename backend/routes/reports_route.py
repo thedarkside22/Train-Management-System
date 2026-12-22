@@ -15,7 +15,7 @@ from sqlalchemy import func, and_
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import Reservation, Schedule, Train, ReservationStatus
+from models import Reservation, Schedule, Train, ReservationStatus, SOLD_STATUSES
 from auth import require_role
 
 
@@ -48,13 +48,13 @@ def _aggregate(db: Session, start: date, end: date) -> dict:
             func.date(Reservation.booked_at) <= end,
         )
     )
-    bookings = base.filter(Reservation.status == ReservationStatus.CONFIRMED).count()
+    bookings = base.filter(Reservation.status.in_(SOLD_STATUSES)).count()
     cancellations = base.filter(Reservation.status == ReservationStatus.CANCELLED).count()
     revenue = db.query(func.coalesce(func.sum(Reservation.price_paid), 0.0)).filter(
         and_(
             func.date(Reservation.booked_at) >= start,
             func.date(Reservation.booked_at) <= end,
-            Reservation.status == ReservationStatus.CONFIRMED,
+            Reservation.status.in_(SOLD_STATUSES),
         )
     ).scalar() or 0.0
 
@@ -66,7 +66,7 @@ def _aggregate(db: Session, start: date, end: date) -> dict:
         and_(
             func.date(Reservation.booked_at) >= start,
             func.date(Reservation.booked_at) <= end,
-            Reservation.status == ReservationStatus.CONFIRMED,
+            Reservation.status.in_(SOLD_STATUSES),
         )
     ).group_by(func.date(Reservation.booked_at)).all()
 
@@ -88,7 +88,7 @@ def _aggregate(db: Session, start: date, end: date) -> dict:
         and_(
             func.date(Reservation.booked_at) >= start,
             func.date(Reservation.booked_at) <= end,
-            Reservation.status == ReservationStatus.CONFIRMED,
+            Reservation.status.in_(SOLD_STATUSES),
         )
     ).group_by(Schedule.origin, Schedule.destination) \
      .order_by(func.count(Reservation.id).desc()).limit(5).all()

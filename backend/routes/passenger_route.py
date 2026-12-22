@@ -11,7 +11,8 @@ from typing import Optional
 import math
 from database import get_db
 from models import Passenger, Reservation, Schedule
-from schemas import PassengerCreate, PassengerUpdate, PassengerResponse, PaginatedResponse
+from schemas import PassengerCreate, PassengerUpdate, PassengerResponse, PaginatedResponse, mask_national_id
+from routes.reservation_route import complete_past_reservations
 from auth import get_current_user
 from encryption import blind_index
 
@@ -21,6 +22,13 @@ router = APIRouter(prefix="/passengers", tags=["Passengers"])
 
 # national_id, email and phone are encrypted in the database, so they are
 # matched through their "*_hash" blind index columns (exact match only).
+
+def _masked(p: Passenger) -> PassengerResponse:
+    """Passenger as shown to everyone: only the last 4 digits of the national ID."""
+    out = PassengerResponse.model_validate(p)
+    out.national_id = mask_national_id(out.national_id)
+    return out
+
 
 @router.post("/", response_model=PassengerResponse, status_code=201)
 def register_passenger(data: PassengerCreate, db:Session = Depends(get_db), user=Depends(get_current_user)):
@@ -54,7 +62,7 @@ def list_passengers(
     return PaginatedResponse(
         total=total, page=page, per_page=per_page,
         total_pages=math.ceil(total/per_page) if total > 0 else 1,
-        items=[PassengerResponse.model_validate(p) for p in passengers]
+        items=[_masked(p) for p in passengers]
     )
 
 
@@ -64,7 +72,8 @@ def get_passenger(passenger_id: int, db: Session=Depends(get_db), user=Depends(g
     p = db.query(Passenger).filter(Passenger.id == passenger_id).first()
     if not p:
         raise HTTPException(404, f"Passenger {passenger_id} not found")
-    return p
+    # The full national ID is shown only to an admin opening one passenger.
+    return p if user.role.value == "admin" else _masked(p)
 
 
 @router.get("/national-id/{national_id}", response_model=PassengerResponse)
@@ -72,7 +81,7 @@ def get_by_national_id(national_id: str, db: Session=Depends(get_db), user=Depen
     p = db.query(Passenger).filter(Passenger.national_id_hash == blind_index("national_id", national_id)).first()
     if not p:
         raise HTTPException(404, f"No passenger with national ID '{national_id}'")
-    return p
+    return _masked(p)
 
 
 @router.get("/{passenger_id}/bookings")
@@ -84,12 +93,13 @@ def get_passenger_bookings(
 ):
     """Sprint 3 - US-017: Booking history for a passenger.
 
-    Returns every reservation (confirmed and cancelled) ordered by most recent first.
+    Returns every reservation (confirmed, cancelled and completed) ordered by most recent first.
     """
     p = db.query(Passenger).filter(Passenger.id == passenger_id).first()
     if not p:
         raise HTTPException(404, f"Passenger {passenger_id} not found")
 
+    complete_past_reservations(db)
     q = db.query(Reservation).options(
         joinedload(Reservation.schedule).joinedload(Schedule.train)
     ).filter(Reservation.passenger_id == passenger_id)
@@ -117,14 +127,17 @@ def get_passenger_bookings(
 
     confirmed = sum(1 for r in reservations if r.status.value == "confirmed")
     cancelled = sum(1 for r in reservations if r.status.value == "cancelled")
-    total_spent = sum(r.price_paid for r in reservations if r.status.value == "confirmed")
+    completed = sum(1 for r in reservations if r.status.value == "completed")
+    # Money for a completed trip was still paid, so it counts as spent.
+    total_spent = sum(r.price_paid for r in reservations if r.status.value in ("confirmed", "completed"))
 
     return {
-        "passenger": PassengerResponse.model_validate(p).model_dump(mode="json"),
+        "passenger": _masked(p).model_dump(mode="json"),
         "summary": {
             "total_bookings": len(reservations),
             "confirmed": confirmed,
             "cancelled": cancelled,
+            "completed": completed,
             "total_spent": float(total_spent),
         },
         "bookings": items,

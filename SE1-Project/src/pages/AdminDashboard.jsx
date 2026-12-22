@@ -492,6 +492,7 @@ const ReservationsReport = () => {
                         <option value="">All</option>
                         <option value="confirmed">Confirmed</option>
                         <option value="cancelled">Cancelled</option>
+                        <option value="completed">Completed</option>
                     </select>
                     <button
                         onClick={loadReservations}
@@ -540,7 +541,7 @@ const ReservationsReport = () => {
                                         <div className="text-xs text-gray-500">{r.departure_time}</div>
                                     </td>
                                     <td className="p-3">
-                                        <span className={`px-2 py-1 text-xs rounded-full font-medium ${r.status === 'confirmed' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                                        <span className={`px-2 py-1 text-xs rounded-full font-medium ${r.status === 'confirmed' ? 'bg-green-100 text-green-800' : r.status === 'completed' ? 'bg-blue-100 text-blue-800' : 'bg-red-100 text-red-800'
                                             }`}>
                                             {r.status.toUpperCase()}
                                         </span>

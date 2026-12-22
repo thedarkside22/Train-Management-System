@@ -11,7 +11,8 @@ from sqlalchemy import func, and_
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import Train, TrainStatus, Schedule, Passenger, Reservation, ReservationStatus
+from models import Train, TrainStatus, Schedule, Passenger, Reservation, ReservationStatus, SOLD_STATUSES
+from routes.reservation_route import complete_past_reservations
 from schemas import DashboardStats, RevenuePoint, OccupancyPoint
 from auth import require_role
 
@@ -21,6 +22,7 @@ router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
 @router.get("/stats", response_model=DashboardStats)
 def get_dashboard_stats(db: Session = Depends(get_db), _=Depends(require_role("admin"))):
+    complete_past_reservations(db)
     today = date.today()
     week_ago = today - timedelta(days=7)
 
@@ -32,31 +34,32 @@ def get_dashboard_stats(db: Session = Depends(get_db), _=Depends(require_role("a
 
     total_reservations = db.query(Reservation).count()
     confirmed = db.query(Reservation).filter(Reservation.status == ReservationStatus.CONFIRMED).count()
+    completed = db.query(Reservation).filter(Reservation.status == ReservationStatus.COMPLETED).count()
     cancelled = db.query(Reservation).filter(Reservation.status == ReservationStatus.CANCELLED).count()
 
     bookings_today = db.query(Reservation).filter(
         and_(
             func.date(Reservation.booked_at) == today,
-            Reservation.status == ReservationStatus.CONFIRMED,
+            Reservation.status.in_(SOLD_STATUSES),
         )
     ).count()
 
     revenue_today = db.query(func.coalesce(func.sum(Reservation.price_paid), 0.0)).filter(
         and_(
             func.date(Reservation.booked_at) == today,
-            Reservation.status == ReservationStatus.CONFIRMED,
+            Reservation.status.in_(SOLD_STATUSES),
         )
     ).scalar() or 0.0
 
     revenue_week = db.query(func.coalesce(func.sum(Reservation.price_paid), 0.0)).filter(
         and_(
             func.date(Reservation.booked_at) >= week_ago,
-            Reservation.status == ReservationStatus.CONFIRMED,
+            Reservation.status.in_(SOLD_STATUSES),
         )
     ).scalar() or 0.0
 
     revenue_total = db.query(func.coalesce(func.sum(Reservation.price_paid), 0.0)).filter(
-        Reservation.status == ReservationStatus.CONFIRMED
+        Reservation.status.in_(SOLD_STATUSES)
     ).scalar() or 0.0
 
     # average occupancy across upcoming schedules
@@ -81,6 +84,7 @@ def get_dashboard_stats(db: Session = Depends(get_db), _=Depends(require_role("a
         total_reservations=total_reservations,
         confirmed_reservations=confirmed,
         cancelled_reservations=cancelled,
+        completed_reservations=completed,
         bookings_today=bookings_today,
         revenue_today=float(revenue_today),
         revenue_this_week=float(revenue_week),
@@ -102,7 +106,7 @@ def revenue_trend(days: int = 14, db: Session = Depends(get_db), _=Depends(requi
     ).filter(
         and_(
             func.date(Reservation.booked_at) >= start,
-            Reservation.status == ReservationStatus.CONFIRMED,
+            Reservation.status.in_(SOLD_STATUSES),
         )
     ).group_by(func.date(Reservation.booked_at)).all()
 

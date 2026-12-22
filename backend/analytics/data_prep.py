@@ -77,7 +77,7 @@ def exploratory_analysis(df: pd.DataFrame) -> dict:
         .to_dict(orient="records")
     )
     by_train_type = df["train_type"].value_counts().to_dict()
-    revenue = float(df.loc[df["status"] == "confirmed", "price_paid"].sum())
+    revenue = float(df.loc[df["status"].isin(["confirmed", "completed"]), "price_paid"].sum())
 
     return {
         "rows": int(len(df)),

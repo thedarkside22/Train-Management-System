@@ -16,17 +16,31 @@ os.environ["DATA_ENCRYPTION_KEY"] = "test-only-encryption-key-do-not-use-in-prod
 os.environ["SECRET_KEY"] = "test-only-jwt-signing-key-do-not-use-in-production"
 
 
+# The database is chosen here, at import time, because test modules import
+# `database` while pytest collects them - before any fixture runs. Choosing it
+# later would leave the engine pointing at the real train_system.db.
+#
+# Default: a throwaway SQLite file. Set TEST_DATABASE_URL to run the same tests
+# on PostgreSQL instead (CI does this, because SQLite ignores row locks). The
+# tests wipe whichever database they are given.
+_TEMP_DB = None
+if os.getenv("TEST_DATABASE_URL"):
+    os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+else:
+    _fd, _TEMP_DB = tempfile.mkstemp(suffix=".db")
+    os.close(_fd)
+    os.environ["DATABASE_URL"] = f"sqlite:///{_TEMP_DB}"
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _isolated_db():
-    """Use a throwaway sqlite file for the whole test run."""
-    fd, path = tempfile.mkstemp(suffix=".db")
-    os.close(fd)
-    os.environ["DATABASE_URL"] = f"sqlite:///{path}"
+    """Remove the throwaway SQLite file when the test run ends."""
     yield
-    try:
-        os.remove(path)
-    except OSError:
-        pass
+    if _TEMP_DB:
+        try:
+            os.remove(_TEMP_DB)
+        except OSError:
+            pass
 
 
 @pytest.fixture()
@@ -43,14 +57,22 @@ def client(_isolated_db):
 
 
 def _register_and_login(client, role: str = "admin", username: str = "admin1") -> str:
-    payload = {
-        "username": username,
-        "email": f"{username}@example.com",
-        "password": "Password1",
-        "full_name": "Test User",
-        "role": role,
-    }
-    client.post("/api/auth/register", json=payload)
+    # Public registration only makes staff accounts, so the user is written
+    # straight to the database, the same way create_admin.py does it.
+    from auth import hash_password
+    from database import SessionLocal
+    from models import User, UserRole
+
+    db = SessionLocal()
+    try:
+        db.add(User(
+            username=username, email=f"{username}@example.com",
+            hashed_password=hash_password("Password1"),
+            full_name="Test User", role=UserRole(role),
+        ))
+        db.commit()
+    finally:
+        db.close()
     resp = client.post(
         "/api/auth/login",
         data={"username": username, "password": "Password1"},
