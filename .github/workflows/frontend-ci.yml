@@ -39,7 +39,7 @@ jobs:
         run: npm ci
 
       - name: Lint
-        run: npm run lint -- --max-warnings=999 || true
+        run: npm run lint -- --max-warnings=0
 
       - name: Test
         run: npm test
