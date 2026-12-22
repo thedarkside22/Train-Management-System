@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { API_BASE_URL } from '../config/api';
+import { SESSION_EXPIRED_EVENT } from '../services/api';
 
 const AuthContext = createContext(null);
 
@@ -10,22 +11,28 @@ const MOCK_USERS = [
     { email: 'admin@test.com', password: 'admin123', name: 'Admin' },
 ];
 
+function readStoredUser() {
+    const storedUser = localStorage.getItem('user');
+    if (!storedUser) return null;
+    try {
+        return JSON.parse(storedUser);
+    } catch {
+        localStorage.removeItem('user');
+        return null;
+    }
+}
+
 export function AuthProvider({ children }) {
 
-    const [user, setUser] = useState(null);
-    const [loading, setLoading] = useState(true);
+    const [user, setUser] = useState(readStoredUser);
     const [mockUsers, setMockUsers] = useState(MOCK_USERS);
 
+    // apiFetch fires this when the backend rejects an expired token; clearing
+    // the user makes the route guards redirect to /login.
     useEffect(() => {
-        const storedUser = localStorage.getItem('user');
-        if (storedUser) {
-            try {
-                setUser(JSON.parse(storedUser));
-            } catch {
-                localStorage.removeItem('user');
-            }
-        }
-        setLoading(false);
+        const handleExpired = () => setUser(null);
+        window.addEventListener(SESSION_EXPIRED_EVENT, handleExpired);
+        return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleExpired);
     }, []);
 
     const login = async (username, password) => {
@@ -117,7 +124,8 @@ export function AuthProvider({ children }) {
     const value = {
         user,
         isAuthenticated: !!user,
-        loading,
+        // The stored session is read synchronously, so there is no loading phase.
+        loading: false,
         login,
         register,
         logout,
@@ -130,6 +138,7 @@ export function AuthProvider({ children }) {
     );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components -- hook lives with its provider; only affects dev hot reload
 export function useAuth() {
     const context = useContext(AuthContext);
     if (!context) {

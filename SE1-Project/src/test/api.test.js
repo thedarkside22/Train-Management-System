@@ -6,6 +6,7 @@ import {
     getReport,
     getPassengerBookings,
     getAnalyticsEDA,
+    SESSION_EXPIRED_EVENT,
 } from '../services/api';
 
 beforeEach(() => {
@@ -62,5 +63,39 @@ describe('Sprint 3 API client', () => {
         const f = mockOk({ rows: 0 });
         await getAnalyticsEDA();
         expect(f.mock.calls[0][0]).toContain('/analytics/eda');
+    });
+});
+
+describe('session expiry', () => {
+    function mock401() {
+        return vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+            ok: false,
+            status: 401,
+            json: async () => ({ detail: 'Invalid or expire token' }),
+        });
+    }
+
+    it('clears the stored session and signals expiry on an authenticated 401', async () => {
+        mock401();
+        const onExpired = vi.fn();
+        window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+
+        await expect(getDashboardStats()).rejects.toThrow('Invalid or expire token');
+
+        expect(localStorage.getItem('user')).toBeNull();
+        expect(onExpired).toHaveBeenCalledTimes(1);
+        window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    });
+
+    it('does not signal expiry when the request carried no token', async () => {
+        localStorage.removeItem('user');
+        mock401();
+        const onExpired = vi.fn();
+        window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+
+        await expect(getDashboardStats()).rejects.toThrow();
+
+        expect(onExpired).not.toHaveBeenCalled();
+        window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
     });
 });

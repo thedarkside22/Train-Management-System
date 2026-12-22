@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Navbar from '../component/Navbar';
 import DashboardOverview from '../component/DashboardOverview';
 import ReportsPanel from '../component/ReportsPanel';
@@ -106,7 +106,7 @@ const TrainsManager = () => {
     };
 
     const handleDelete = async (id, trainName) => {
-        if (window.confirm(`Are you sure you want to delete train '${trainName}'? This will also delete its schedules.`)) {
+        if (window.confirm(`Are you sure you want to delete train '${trainName}'? This will also delete its schedules. A train that has reservations cannot be deleted.`)) {
             try {
                 await deleteTrain(id);
                 loadTrains();
@@ -249,11 +249,7 @@ const SchedulesManager = () => {
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
 
-    useEffect(() => {
-        loadData();
-    }, []);
-
-    const loadData = async () => {
+    const loadData = useCallback(async (isEditing) => {
         setLoading(true);
         try {
             const [schedData, trainData] = await Promise.all([
@@ -263,7 +259,7 @@ const SchedulesManager = () => {
             setSchedules(schedData.items || []);
             setTrains(trainData.items || []);
 
-            if (!editId && trainData.items?.length > 0) {
+            if (!isEditing && trainData.items?.length > 0) {
                 setTrainId(trainData.items[0].id);
             }
         } catch (err) {
@@ -271,7 +267,11 @@ const SchedulesManager = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, []);
+
+    useEffect(() => {
+        loadData(false);
+    }, [loadData]);
 
     const handleEdit = (sched) => {
         setEditId(sched.id);
@@ -295,10 +295,10 @@ const SchedulesManager = () => {
     };
 
     const handleDelete = async (id, info) => {
-        if (window.confirm(`Are you sure you want to delete this schedule?\n${info}\nAny reservations for this schedule will also be cancelled.`)) {
+        if (window.confirm(`Are you sure you want to delete this schedule?\n${info}\nA schedule that has reservations cannot be deleted.`)) {
             try {
                 await deleteSchedule(id);
-                loadData();
+                loadData(!!editId);
             } catch (err) {
                 alert(err.message || 'Failed to delete schedule');
             }
@@ -331,7 +331,7 @@ const SchedulesManager = () => {
             }
 
             handleCancelEdit();
-            loadData();
+            loadData(!!editId);
         } catch (err) {
             setError(err.message || `Failed to ${editId ? 'update' : 'add'} schedule`);
         } finally {
@@ -446,11 +446,7 @@ const ReservationsReport = () => {
     const [cancelInfo, setCancelInfo] = useState(null);
     const [busyId, setBusyId] = useState(null);
 
-    useEffect(() => {
-        loadReservations();
-    }, [statusFilter]);
-
-    const loadReservations = async () => {
+    const loadReservations = useCallback(async () => {
         setLoading(true);
         try {
             const filters = { per_page: 100 };
@@ -462,7 +458,11 @@ const ReservationsReport = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [statusFilter]);
+
+    useEffect(() => {
+        loadReservations();
+    }, [loadReservations]);
 
     const handleCancel = async (r) => {
         if (!confirm(`Cancel ${r.booking_reference}? Refund is computed automatically.`)) return;

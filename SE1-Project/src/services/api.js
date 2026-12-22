@@ -7,8 +7,19 @@ function authHeaders() {
         const { token } = JSON.parse(stored);
         if (token) return { Authorization: `Bearer ${token}` };
     } catch {
+        // Corrupt stored session: send the request without a token.
     }
     return {};
+}
+
+export const SESSION_EXPIRED_EVENT = 'auth:expired';
+
+// A 401 on a request that carried a token means the session is no longer valid.
+// Login and registration do not go through here.
+function handleUnauthorized(response, sentHeaders) {
+    if (response.status !== 401 || !sentHeaders.Authorization) return;
+    localStorage.removeItem('user');
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
 }
 
 async function apiFetch(endpoint, options = {}) {
@@ -23,6 +34,7 @@ async function apiFetch(endpoint, options = {}) {
     });
 
     if (!response.ok) {
+        handleUnauthorized(response, headers);
         const errorData = await response.json().catch(() => null);
         const message = errorData?.detail || errorData?.message || `Request failed (${response.status})`;
         throw new Error(typeof message === 'string' ? message : JSON.stringify(message));
@@ -203,7 +215,9 @@ export async function downloadReport(format, period, startDate, endDate) {
     if (startDate) params.append('start_date', startDate);
     if (endDate) params.append('end_date', endDate);
     const url = `${API_BASE_URL}/reports/export/${format}?${params.toString()}`;
-    const resp = await fetch(url, { headers: { ...authHeaders() } });
+    const headers = authHeaders();
+    const resp = await fetch(url, { headers });
+    handleUnauthorized(resp, headers);
     if (!resp.ok) throw new Error(`Download failed (${resp.status})`);
     const blob = await resp.blob();
     const link = document.createElement('a');
